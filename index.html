@@ -124,9 +124,9 @@ textarea:hover{background:rgba(229,25,95,.05)}
 </main>
 <div id="shot" role="dialog" aria-modal="true" aria-label="Your board as a picture"><div>
  <strong>Your vision board</strong>
- <p style="margin:4px 0 0;font-size:14px;opacity:.8" id="shotmsg">Right-click (or long-press on a phone) the picture to save it, then print it on A4 or A3 paper.</p>
+ <p style="margin:4px 0 0;font-size:14px;opacity:.8" id="shotmsg">This is your board as an A4 landscape picture. Click Save file, then print it on A4 paper in landscape at actual size (100%).</p>
  <img id="shotimg" alt="Your vision board as one picture">
- <div class="bar" style="padding:0;background:none"><button id="save" type="button">Save file</button><button class="ghost" id="close" type="button">Close</button></div>
+ <div class="bar" style="padding:0;background:none"><button id="save" type="button">Save A4 file</button><button class="ghost" id="close" type="button">Close</button></div>
 </div></div>
 <input type="file" id="file" accept="image/*" hidden>
 
@@ -287,10 +287,15 @@ function fitBoard(){
  const me = b.querySelector(".center .slot");
  if(me){ me.style.width = ""; me.style.height = ""; }
  if(!wide){ b.style.height = ""; b.style.removeProperty("--fs"); }
- else {
-  const H = innerHeight - b.getBoundingClientRect().top - document.querySelector(".note").offsetHeight - 14;
+ else fitTo(b, innerHeight - b.getBoundingClientRect().top - document.querySelector(".note").offsetHeight - 14, innerWidth);
+ b.querySelectorAll(".slot img").forEach(place);
+}
+function fitTo(b, H, W){
+ const me = b.querySelector(".center .slot");
+ if(me){ me.style.width = ""; me.style.height = ""; }
+ {
   b.style.height = Math.max(420, H) + "px";
-  let fs = Math.min(26, Math.max(13, Math.min(H / 38, innerWidth / 62)));
+  let fs = Math.min(26, Math.max(13, Math.min(H / 38, W / 62)));
   for(let i = 0; i < 14; i++){
    b.style.setProperty("--fs", fs + "px");
    b.querySelectorAll("textarea").forEach(fit);
@@ -305,7 +310,6 @@ function fitBoard(){
    me.style.width = w + "px"; me.style.height = (w * 4 / 3) + "px";
   }
  }
- b.querySelectorAll(".slot img").forEach(place);
 }
 let fitting = false;
 const refit=()=>{ if(fitting) return; fitting = true; document.querySelectorAll("#board textarea").forEach(fit); fitBoard(); fitting = false; };
@@ -402,23 +406,39 @@ $("reset").addEventListener("click", () => {
  armed = false; setBoard(SAMPLE); status("Showing the demo");
 });
 
-let lastBlob = null;
+let lastBlob = null; // a Promise of the finished A4 file
+// A4 landscape at 300 DPI: 297 x 210 mm = 3508 x 2480 pixels
+const A4W = 3508, A4H = 2480, A4M = 118; // 118 px = 10 mm margin
+const PRINT_W = 1600, PRINT_H = Math.round(PRINT_W * (A4H - 2 * A4M) / (A4W - 2 * A4M)), PRINT_SCALE = (A4W - 2 * A4M) / PRINT_W;
+function toA4(src){
+ const c = document.createElement("canvas"); c.width = A4W; c.height = A4H;
+ const g = c.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, A4W, A4H);
+ const k = Math.min((A4W - 2 * A4M) / src.width, (A4H - 2 * A4M) / src.height), w = src.width * k, h = src.height * k;
+ g.imageSmoothingQuality = "high"; g.drawImage(src, (A4W - w) / 2, (A4H - h) / 2, w, h);
+ return c;
+}
+// write the print size into the PNG (pHYs chunk) so it prints at A4 rather than a guessed size
+async function withDpi(blob, dpi){
+ const src = new Uint8Array(await blob.arrayBuffer()), ppm = Math.round(dpi / .0254);
+ const chunk = new Uint8Array(21), v = new DataView(chunk.buffer);
+ v.setUint32(0, 9); chunk.set([112, 72, 89, 115], 4); v.setUint32(8, ppm); v.setUint32(12, ppm); chunk[16] = 1;
+ let crc = -1; for(let i = 4; i < 17; i++){ crc ^= chunk[i]; for(let j = 0; j < 8; j++) crc = (crc >>> 1) ^ (0xEDB88320 & -(crc & 1)); }
+ v.setUint32(17, (crc ^ -1) >>> 0);
+ const out = new Uint8Array(src.length + 21); out.set(src.subarray(0, 33)); out.set(chunk, 33); out.set(src.subarray(33), 54);
+ return new Blob([out], {type: "image/png"});
+}
 $("dl").addEventListener("click", async () => {
  if(!window.html2canvas){ status("Picture tool didn't load"); return; }
  status("Making picture…");
  const bd = $("board"), restore = () => { bd.style.width = ""; fitting = false; refit(); };
  $("shotimg").removeAttribute("src"); $("save").style.display = "none";
  $("shot").classList.add("on"); // covers the board while it is laid out for printing
- fitting = true; document.body.classList.remove("fit"); bd.style.height = ""; bd.style.removeProperty("--fs"); bd.style.width = "1200px"; const me0 = bd.querySelector(".center .slot"); if(me0){ me0.style.width = ""; me0.style.height = ""; }
- bd.querySelectorAll("textarea").forEach(fit); bd.querySelectorAll(".slot img").forEach(place);
+ fitting = true; document.body.classList.add("fit"); bd.style.width = PRINT_W + "px";
+ fitTo(bd, PRINT_H, PRINT_W); bd.querySelectorAll(".slot img").forEach(place);
  try{
-  const canvas = await html2canvas(bd, {scale: 2, backgroundColor: "#ffffff", useCORS: true, windowWidth: 1280, width: 1200, onclone: doc => {
-   doc.body.classList.remove("fit");
-   const b = doc.getElementById("board"); b.style.width = "1200px"; b.style.height = "auto"; b.style.transform = "none";
-   doc.querySelectorAll(".slot img").forEach(ci => {
-    const s = ci.closest(".slot"), live = document.querySelector(`[data-slot="${s.dataset.slot}"] img`), p = state.photos[s.dataset.slot];
-    if(live && live.naturalWidth && p) Object.assign(ci.style, frame(p, live.naturalWidth / live.naturalHeight, shapeOf(s)).css);
-   }); b.style.borderRadius = "0"; b.style.boxShadow = "none";
+  const canvas = await html2canvas(bd, {scale: PRINT_SCALE, backgroundColor: "#ffffff", useCORS: true, width: PRINT_W, height: PRINT_H, windowWidth: PRINT_W + 80, windowHeight: PRINT_H + 300, onclone: doc => {
+   const b = doc.getElementById("board"); b.style.width = PRINT_W + "px"; b.style.height = PRINT_H + "px";
+   b.style.borderRadius = "0"; b.style.boxShadow = "none";
    doc.querySelectorAll("#board textarea, #board input").forEach(t => {
     const d = doc.createElement("div"); d.textContent = t.value || "\u00a0";
     d.className = t.tagName === "INPUT" ? "ti" : "ta"; t.replaceWith(d);
@@ -427,17 +447,24 @@ $("dl").addEventListener("click", async () => {
    doc.querySelectorAll(".tools").forEach(x => x.remove());
   }});
   restore();
-  $("shotimg").src = canvas.toDataURL("image/png");
-  canvas.toBlob(b => lastBlob = b, "image/png");
+  const a4 = toA4(canvas);
+  // encode once: the same file is shown in the preview and saved
+  lastBlob = new Promise(ok => a4.toBlob(b => ok(b), "image/png")).then(b => b && withDpi(b, 300));
+  lastBlob.then(b => { if(b){ const old = $("shotimg").src; $("shotimg").src = URL.createObjectURL(b); if(old.startsWith("blob:")) URL.revokeObjectURL(old); } });
   $("save").style.display = downloads ? "" : "none";
   $("close").focus();
   status("Picture ready");
  }catch(e){ restore(); $("shot").classList.remove("on"); status("Couldn't make the picture"); }
 });
 $("save").addEventListener("click", async () => {
- if(!downloads || !lastBlob) return;
- try{ await downloads.save({filename: "my-vision-board-" + YEAR + ".png", data: lastBlob}); $("shotmsg").textContent = "Saved. Print it on A4 or A3 paper and put it where you'll see it every day."; }
- catch(e){ $("shotmsg").textContent = "The file wasn't saved. You can still right-click or long-press the picture to save it."; }
+ if(!downloads) return;
+ if(!lastBlob) return;
+ const btn = $("save"); btn.disabled = true; btn.textContent = "Preparing file…";
+ try{
+  const data = await lastBlob; if(!data) throw new Error("no file");
+  await downloads.save({filename: "my-vision-board-" + YEAR + "-A4.png", data}); $("shotmsg").textContent = "Saved. Print it on A4 paper in landscape at actual size (100%), and put it where you'll see it every day."; }
+ catch(e){ $("shotmsg").textContent = "The file wasn't saved. You can still right-click the picture and choose Save image."; }
+ finally{ btn.disabled = false; btn.textContent = "Save A4 file"; }
 });
 $("close").addEventListener("click", () => $("shot").classList.remove("on"));
 $("shot").addEventListener("click", e => { if(e.target.id === "shot") $("shot").classList.remove("on"); });
