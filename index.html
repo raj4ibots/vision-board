@@ -454,7 +454,9 @@ $("close").addEventListener("click", () => $("shot").classList.remove("on"));
 $("shot").addEventListener("click", e => { if(e.target.id === "shot") $("shot").classList.remove("on"); });
 addEventListener("keydown", e => { if(e.key === "Escape") $("shot").classList.remove("on"); });
 
-function apply(d){ if(d && d.sec){ if(/^vision twenty \d\d$/i.test(d.title || "")) d = {...d, title: "Vision " + YEAR}; if(d.blank === undefined && !d.touched && Object.values(d.sec).every(v => !v || v.trim() === "①")) d = {...d, blank: true}; state = {...JSON.parse(JSON.stringify(SAMPLE)), ...d, sec:{...SAMPLE.sec, ...d.sec}, photos: {...(d.photos||{})}}; render(); } }
+function apply(d){ if(d && d.sec){ if(/^vision twenty \d\d$/i.test(d.title || "")) d = {...d, title: "Vision " + YEAR}; if(d.blank === undefined && !d.touched && Object.values(d.sec).every(v => !v || v.trim() === "①")) d = {...d, blank: true}; state = {...JSON.parse(JSON.stringify(SAMPLE)), ...d, sec:{...SAMPLE.sec, ...d.sec}, photos: oldDemos(d.photos)}; render(); } }
+// boards saved before 27 Dec 2026 point at the old demo pictures: show the default photo there instead
+function oldDemos(ph){ const o = {...(ph||{})}; for(const k in o){ const p = o[k]; if(!p || !p.demo || p.data) continue; if(SAMPLE.photos[k]) o[k] = JSON.parse(JSON.stringify(SAMPLE.photos[k])); else if(!DEMO_SRC[p.demo]) delete o[k]; } return o; }
 
 function start(){
  try{ const ls = localStorage.getItem("vb2027"); if(ls) apply(JSON.parse(ls)); }catch(e){}
